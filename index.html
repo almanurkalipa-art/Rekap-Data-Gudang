@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rekap Data Gudang</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 20px; color: #222; }
+    .card { max-width: 960px; margin: 20px auto; background: #fff; padding: 24px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
+    .login-box { max-width: 380px; margin: 80px auto; }
+    h2 { margin-top: 0; }
+    input, select, button { padding: 10px; margin: 6px 0; border-radius: 6px; border: 1px solid #ccc; font-size: 14px; }
+    button { background: #1a73e8; color: #fff; border: none; cursor: pointer; font-weight: bold; }
+    button:hover { background: #1558b0; }
+    button.secondary { background: #6c757d; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .row > * { flex: 1; min-width: 140px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+    th, td { border: 1px solid #e0e0e0; padding: 8px; text-align: left; }
+    th { background: #f0f4fa; }
+    .tabs { display: flex; gap: 8px; margin: 16px 0; flex-wrap: wrap; }
+    .hidden { display: none; }
+    .msg { color: #c62828; font-size: 13px; margin-top: 6px; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  </style>
+</head>
+<body>
+
+  <!-- HALAMAN LOGIN -->
+  <div id="loginPage" class="card login-box">
+    <h2>Login Gudang</h2>
+    <input type="text" id="username" placeholder="Username" style="width:100%; box-sizing:border-box;" />
+    <input type="password" id="password" placeholder="Password" style="width:100%; box-sizing:border-box;" />
+    <button onclick="login()" style="width:100%;">Masuk</button>
+    <div id="loginMsg" class="msg"></div>
+  </div>
+
+  <!-- HALAMAN UTAMA -->
+  <div id="appPage" class="card hidden">
+    <div class="top-bar">
+      <h2>Rekap Data Gudang</h2>
+      <button class="secondary" onclick="logout()">Keluar</button>
+    </div>
+
+    <div class="tabs">
+      <button onclick="switchTab('stok')">Stok Barang</button>
+      <button onclick="switchTab('masuk')">Barang Masuk</button>
+      <button onclick="switchTab('keluar')">Barang Keluar</button>
+    </div>
+
+    <input type="text" id="searchInput" placeholder="Cari nama atau kode barang..." oninput="renderCurrentTab()" style="width:100%; box-sizing:border-box;" />
+
+    <!-- FORM TAMBAH / EDIT TRANSAKSI -->
+    <div id="formBox" class="hidden" style="margin-top:14px; padding:14px; background:#f9fbff; border-radius:8px; border:1px solid #dce6f7;">
+      <h3 id="formTitle" style="margin-top:0;">Tambah Transaksi</h3>
+      <input type="hidden" id="editRowIndex" />
+      <div class="row">
+        <input type="date" id="tglInput" />
+        <select id="barangSelect"></select>
+        <input type="number" id="jumlahInput" placeholder="Jumlah" min="1" />
+        <input type="text" id="ketInput" placeholder="Keterangan" />
+        <button onclick="saveTransaction()">Simpan</button>
+        <button class="secondary" onclick="resetForm()">Batal</button>
+      </div>
+    </div>
+
+    <div id="contentArea"></div>
+  </div>
+
+  <script>
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwRTkEkxc__UmgpMQUZZfGFMxypEhp_RQXWJ9TqqbSqm11v28GwRnQB2KJI-rR2PzNw1Q/exec";
+    let state = { barang: [], masuk: [], keluar: [], tab: 'stok', editJenis: 'masuk' };
+
+    async function login() {
+      const u = document.getElementById('username').value.trim();
+      const p = document.getElementById('password').value.trim();
+      const msg = document.getElementById('loginMsg');
+      msg.textContent = 'Memeriksa akun...';
+
+      try {
+        const res = await fetch(`${SCRIPT_URL}?action=login&username=${encodeURIComponent(u)}&password=${encodeURIComponent(p)}`);
+        const data = await res.json();
+        if (data.status === 'ok') {
+          document.getElementById('loginPage').classList.add('hidden');
+          document.getElementById('appPage').classList.remove('hidden');
+          await loadData();
+        } else {
+          msg.textContent = data.message || 'Login gagal';
+        }
+      } catch (err) {
+        msg.textContent = 'Gagal terhubung ke Web App URL';
+      }
+    }
+
+    function logout() {
+      document.getElementById('appPage').classList.add('hidden');
+      document.getElementById('loginPage').classList.remove('hidden');
+      document.getElementById('password').value = '';
+    }
+
+    async function loadData() {
+      document.getElementById('contentArea').innerHTML = '<p>Memuat data...</p>';
+      const res = await fetch(`${SCRIPT_URL}?action=getData`);
+      const data = await res.json();
+      if (data.status === 'ok') {
+        state.barang = data.barang || [];
+        state.masuk = data.masuk || [];
+        state.keluar = data.keluar || [];
+        populateBarangSelect();
+        renderCurrentTab();
+      }
+    }
+
+    function populateBarangSelect() {
+      const sel = document.getElementById('barangSelect');
+      sel.innerHTML = state.barang.map(b => `<option value="${b.nama}">${b.nama}</option>`).join('');
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      resetForm();
+      const formBox = document.getElementById('formBox');
+      if (tab === 'masuk' || tab === 'keluar') {
+        state.editJenis = tab;
+        formBox.classList.remove('hidden');
+        document.getElementById('formTitle').textContent = tab === 'masuk' ? 'Tambah Barang Masuk' : 'Tambah Barang Keluar';
+        document.getElementById('tglInput').valueAsDate = new Date();
+      } else {
+        formBox.classList.add('hidden');
+      }
+      renderCurrentTab();
+    }
+
+    function renderCurrentTab() {
+      const q = document.getElementById('searchInput').value.toLowerCase();
+      const area = document.getElementById('contentArea');
+
+      if (state.tab === 'stok') {
+        const rows = state.barang.filter(b => b.nama.toLowerCase().includes(q) || b.kode.toLowerCase().includes(q));
+        area.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Kode</th><th>Nama Barang</th><th>Satuan</th><th>Stok Awal</th>
+                <th>Total Masuk</th><th>Total Keluar</th><th>Rusak</th><th>Stok Bagus</th><th>Total Semua</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(b => `
+                <tr>
+                  <td>${b.kode}</td><td>${b.nama}</td><td>${b.satuan}</td><td>${b.stokAwal}</td>
+                  <td>${b.totalMasuk}</td><td>${b.totalKeluar}</td><td>${b.rusak}</td><td>${b.stokBagus}</td><td>${b.totalSemua}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>`;
+      } else {
+        const list = state.tab === 'masuk' ? state.masuk : state.keluar;
+        const rows = list.filter(item => item.namaBarang.toLowerCase().includes(q) || item.kodeBarang.toLowerCase().includes(q));
+        area.innerHTML = `
+          <table>
+            <thead>
+              <tr><th>Tanggal</th><th>Kode</th><th>Nama Barang</th><th>Jumlah</th><th>Keterangan</th><th>Aksi</th></tr>
+            </thead>
+            <tbody>
+              ${rows.map(item => `
+                <tr>
+                  <td>${item.tanggal}</td><td>${item.kodeBarang}</td><td>${item.namaBarang}</td>
+                  <td>${item.jumlah}</td><td>${item.keterangan}</td>
+                  <td><button onclick="startEdit(${item.rowIndex}, '${item.tanggal}', '${item.namaBarang}', ${item.jumlah}, '${item.keterangan.replace(/'/g, "\\'")}')">Edit</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>`;
+      }
+    }
+
+    function startEdit(rowIndex, tanggal, namaBarang, jumlah, keterangan) {
+      document.getElementById('editRowIndex').value = rowIndex;
+      document.getElementById('tglInput').value = tanggal;
+      document.getElementById('barangSelect').value = namaBarang;
+      document.getElementById('jumlahInput').value = jumlah;
+      document.getElementById('ketInput').value = keterangan;
+      document.getElementById('formTitle').textContent = 'Edit Transaksi';
+    }
+
+    function resetForm() {
+      document.getElementById('editRowIndex').value = '';
+      document.getElementById('jumlahInput').value = '';
+      document.getElementById('ketInput').value = '';
+      document.getElementById('tglInput').valueAsDate = new Date();
+      document.getElementById('formTitle').textContent = state.tab === 'keluar' ? 'Tambah Barang Keluar' : 'Tambah Barang Masuk';
+    }
+
+    async function saveTransaction() {
+      const rowIndex = document.getElementById('editRowIndex').value;
+      const tanggal = document.getElementById('tglInput').value;
+      const namaBarang = document.getElementById('barangSelect').value;
+      const jumlah = document.getElementById('jumlahInput').value;
+      const keterangan = document.getElementById('ketInput').value;
+
+      if (!tanggal || !namaBarang || !jumlah) {
+        alert('Lengkapi tanggal, barang, dan jumlah terlebih dahulu.');
+        return;
+      }
+
+      const params = new URLSearchParams({
+        action: rowIndex ? 'update' : 'add',
+        jenis: state.editJenis,
+        rowIndex,
+        tanggal,
+        namaBarang,
+        jumlah,
+        keterangan
+      });
+
+      await fetch(`${SCRIPT_URL}?${params.toString()}`);
+      resetForm();
+      await loadData();
+    }
+  </script>
+</body>
+</html>
